@@ -391,6 +391,7 @@ en:
     DefaultTitle: Checkout
     PLURALNAME: 'Checkout Pages'
     PaymentErrorMessage: 'Received error from payment gateway:'
+    PaymentNotCompleted: 'Your payment was not completed. Please try again or choose another payment method.'
     ProceedToPayment: 'Proceed to payment'
     PurchaseCompleteDescription: "This message is included in reciept email, after the customer submits the checkout."
     SINGULARNAME: 'Checkout Page'

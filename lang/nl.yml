@@ -383,6 +383,7 @@ nl:
     DefaultTitle: Betalen
     PLURALNAME: 'Betaalpagina''s'
     PaymentErrorMessage: 'Fout tijdens het maken van de betaling:'
+    PaymentNotCompleted: 'Je betaling is niet voltooid. Probeer het opnieuw of kies een andere betaalmethode.'
     ProceedToPayment: 'Ga door naar betaling'
     PurchaseCompleteDescription: "Dit bericht is toegevoegd aan de bevestigingsmail, nadat de gebruiker de betaling heeft bevestigt."
     SINGULARNAME: 'Betaalpagina'

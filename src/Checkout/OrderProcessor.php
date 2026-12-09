@@ -145,13 +145,22 @@ class OrderProcessor
 
         $transactionId = $this->order->Reference . ($numPayments > 0 ? '-' . $numPayments : '');
 
+        // A cart has no reference yet: show its ID padded like the default reference, without generating one
+        // (extensions may reserve gap-free numbers in generateReference()).
+        $reference = $this->order->getField('Reference') ?: str_pad(
+            (string) $this->order->ID,
+            $this->order->config()->get('reference_id_padding'),
+            '0',
+            STR_PAD_LEFT
+        );
+
         return array_merge(
             [
                 // Some gateways (e.g. Mollie) require a description; custom data can still override it.
                 'description' => _t(
                     __CLASS__ . '.PaymentDescription',
                     'Order {reference}',
-                    ['reference' => $this->order->getReference()]
+                    ['reference' => $reference]
                 ),
             ],
             $customData,
