@@ -119,6 +119,8 @@ en:
     OrderCancelled: 'Order sucessfully cancelled'
     PayOrder: 'Pay outstanding balance'
     PaymentMethod: 'Payment Method'
+  SilverShop\Forms\PaymentForm:
+    ItemsRemoved: 'Some items in your order are no longer available and were removed. Please check your order and place it again.'
   SilverShop\Forms\SetLocationForm:
     ChooseCountry: 'Choose country...'
     Country: Country

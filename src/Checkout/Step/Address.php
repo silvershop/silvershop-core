@@ -65,13 +65,15 @@ class Address extends CheckoutStep
 
     public function setshippingaddress(array $data, $form): HTTPResponse
     {
-        $this->shippingconfig()->setData($form->getData());
+        // The form's own config: it also holds components other modules added through updateShippingAddressForm.
+        $config = $form instanceof CheckoutForm ? $form->getConfig() : $this->shippingconfig();
+        $config->setData($form->getData());
         $step = null;
         if (isset($data['SeperateBilling']) && $data['SeperateBilling']) {
             $step = 'billingaddress';
         } else {
             //ensure billing address = shipping address, when appropriate
-            $order = $this->shippingconfig()->getOrder();
+            $order = $config->getOrder();
             $order->BillingAddressID = $order->ShippingAddressID;
             $order->write();
         }
@@ -107,7 +109,8 @@ class Address extends CheckoutStep
 
     public function setbillingaddress($data, $form): HTTPResponse
     {
-        $this->billingconfig()->setData($form->getData());
+        $config = $form instanceof CheckoutForm ? $form->getConfig() : $this->billingconfig();
+        $config->setData($form->getData());
         return $this->getOwner()->redirect($this->NextStepLink());
     }
 }

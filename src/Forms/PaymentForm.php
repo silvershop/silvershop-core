@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SilverShop\Forms;
 
+use SilverShop\Cart\ShoppingCart;
 use SilverShop\Checkout\Checkout;
 use SilverShop\Checkout\CheckoutComponentConfig;
 use SilverShop\Checkout\Component\CheckoutComponentNamespaced;
@@ -11,6 +12,7 @@ use SilverShop\Checkout\OrderProcessor;
 use SilverShop\Model\Order;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Control\RequestHandler;
+use SilverStripe\Forms\Form;
 use SilverStripe\Omnipay\GatewayFieldsFactory;
 use SilverStripe\Omnipay\GatewayInfo;
 
@@ -74,6 +76,13 @@ class PaymentForm extends CheckoutForm
         // form validation has passed by this point, so we can save data
         $this->config->setData($form->getData());
         $order = $this->config->getOrder();
+
+        // Lines removed in this request: stop here too, the payment page doesn't show the order (the data is saved).
+        $itemsRemovedResponse = $this->redirectIfItemsRemoved($order, $form);
+        if ($itemsRemovedResponse instanceof HTTPResponse) {
+            return $itemsRemovedResponse;
+        }
+
         $gateway = Checkout::get($order)->getSelectedPaymentMethod(false);
         if (GatewayInfo::isOffsite($gateway)
             || GatewayInfo::isManual($gateway)
@@ -107,11 +116,22 @@ class PaymentForm extends CheckoutForm
 
         $order = $this->config->getOrder();
 
+        $itemsRemovedResponse = $this->redirectIfItemsRemoved($order, $form);
+        if ($itemsRemovedResponse instanceof HTTPResponse) {
+            return $itemsRemovedResponse;
+        }
+
         // final recalculation, before making payment
         $order->calculate();
         
         if ($order->isChanged()) {
             $order->write();
+        }
+
+        // Never take a payment for a cart that can't become an order (no items left, for example).
+        if ($order->IsCart() && !$this->orderProcessor->canPlace($order)) {
+            $form->sessionMessage($this->orderProcessor->getError(), 'bad');
+            return $this->redirectToFailureLink();
         }
         
         // handle cases where order total is 0. Note that the order will appear
@@ -168,6 +188,40 @@ class PaymentForm extends CheckoutForm
         }
 
         return $response;
+    }
+
+    /**
+     * Lines were removed from this cart while this request loaded it (no longer for sale): the customer hasn't seen
+     * the order as it is now, so don't take a payment for it. Returns the redirect back to the order, or null.
+     */
+    protected function redirectIfItemsRemoved(Order $order, Form $form): ?HTTPResponse
+    {
+        if (!$order->IsCart() || ShoppingCart::singleton()->getRemovedUnavailableCount($order) === 0) {
+            return null;
+        }
+
+        $form->sessionMessage(
+            _t(
+                __CLASS__ . '.ItemsRemoved',
+                'Some items in your order are no longer available and were removed. Please check your order and '
+                . 'place it again.'
+            ),
+            'bad'
+        );
+
+        return $this->redirectToFailureLink();
+    }
+
+    /**
+     * To the failure link when set (the summary step, for its confirmation form), else back to the previous page.
+     */
+    protected function redirectToFailureLink(): HTTPResponse
+    {
+        $failureLink = $this->getFailureLink();
+
+        return in_array($failureLink, ['', '0'], true)
+            ? $this->controller->redirectBack()
+            : $this->controller->redirect($failureLink);
     }
 
     public function setOrderProcessor(OrderProcessor $orderProcessor): void

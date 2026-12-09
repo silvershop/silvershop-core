@@ -196,4 +196,55 @@ final class ShoppingCartTest extends SapphireTest
         $this->assertNotNull($item);
         $this->assertSame(4, (int) $item->Quantity);
     }
+
+    public function testRemovedUnavailableCountIsKeptPerOrder(): void
+    {
+        $this->cart->add($this->product);
+        $order = $this->cart->current();
+        $this->makeProductUnavailable();
+
+        $this->assertNull($this->cart->get($this->product), 'removed');
+        $this->assertSame(1, $this->cart->getRemovedUnavailableCount());
+        $this->assertSame(1, $this->cart->getRemovedUnavailableCount($order));
+        $this->assertSame(0, $this->cart->getRemovedUnavailableCount($this->objFromFixture(Order::class, 'cart')));
+
+        $this->cart->setCurrent($order);
+        $this->assertSame(1, $this->cart->getRemovedUnavailableCount($order), 'still known for the same order');
+    }
+
+    public function testCurrentKeepsTheLinesOfAPlacedOrder(): void
+    {
+        $this->cart->add($this->product);
+        $order = $this->cart->current();
+        // Placed, but still loaded as the cart, as while OrderProcessor::placeOrder() runs its hooks.
+        $order->Status = 'Unpaid';
+        $order->write();
+        $this->makeProductUnavailable();
+
+        $this->cart->current();
+
+        $this->assertSame(1, $order->Items()->count(), 'the placed order keeps its line');
+        $this->assertSame(0, $this->cart->getRemovedUnavailableCount($order));
+        $this->cart->clear(false);
+    }
+
+    public function testClearFindsTheSessionCartWhenItWasNotLoadedYet(): void
+    {
+        $this->cart->add($this->product);
+        $orderID = $this->cart->current()->ID;
+
+        // A new request: the session holds the cart, nothing has loaded it yet.
+        $cart = ShoppingCart::create();
+
+        $this->assertTrue($cart->clear());
+        $this->assertNull($cart->current(), 'the session no longer holds the cart');
+        $this->assertNotNull(Order::get()->byID($orderID), 'the cart was kept');
+    }
+
+    protected function makeProductUnavailable(): void
+    {
+        $this->product->AllowPurchase = false;
+        $this->product->write();
+        $this->product->publishSingle();
+    }
 }

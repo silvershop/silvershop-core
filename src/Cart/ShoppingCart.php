@@ -53,6 +53,14 @@ class ShoppingCart
      */
     private bool $removingUnavailable = false;
 
+    /**
+     * Lines removed during this request because they can no longer be bought ({@see removeUnavailableItems()}), per
+     * order ID: the order the customer saw isn't that order any more.
+     *
+     * @var array<int, int>
+     */
+    protected array $removedUnavailableCounts = [];
+
     private DBField|string $message = '';
 
     private string $type = '';
@@ -85,7 +93,9 @@ class ShoppingCart
             )->first();
         }
 
-        if ($this->order instanceof Order && !$this->removingUnavailable) {
+        // Only from a cart: a placed order keeps its lines, also those that can't be bought any more (because the
+        // order itself took the last stock, for example).
+        if ($this->order instanceof Order && $this->order->IsCart() && !$this->removingUnavailable) {
             $this->removingUnavailable = true;
             try {
                 $removedCount = $this->removeUnavailableItems($this->order);
@@ -93,6 +103,9 @@ class ShoppingCart
                 $this->removingUnavailable = false;
             }
             if ($removedCount > 0) {
+                $orderID = (int) $this->order->ID;
+                $this->removedUnavailableCounts[$orderID] = ($this->removedUnavailableCounts[$orderID] ?? 0)
+                    + $removedCount;
                 $this->message(
                     _t(
                         __CLASS__ . '.UnavailableItemsRemoved',
@@ -109,6 +122,17 @@ class ShoppingCart
         }
 
         return $this->order ? $this->order : null;
+    }
+
+    /**
+     * The number of lines removed from the order (default: the current cart) during this request because they can no
+     * longer be bought.
+     */
+    public function getRemovedUnavailableCount(?Order $order = null): int
+    {
+        $order ??= $this->order;
+
+        return $order instanceof Order ? ($this->removedUnavailableCounts[(int) $order->ID] ?? 0) : 0;
     }
 
     /**
@@ -864,8 +888,16 @@ class ShoppingCart
     public function clear($write = true): ?bool
     {
         $session = ShopTools::getSession();
-        $session->set(self::config()->get('cartid_session_name'), null)->clear(self::config()->get('cartid_session_name'));
-        $order = $this->current();
+        $sessionName = self::config()->get('cartid_session_name');
+        // The cart without current(): that recalculates the order and removes lines that can't be bought any more.
+        // OrderProcessor::placeOrder() clears the cart right after placing the order, which a copy loaded earlier may
+        // not know yet (a payment places the order through its own copy), and a line of a placed order may not be for
+        // sale any more (it took the last stock).
+        $order = $this->order instanceof Order ? $this->order : null;
+        if (!$order && ($sessionID = $session->get($sessionName))) {
+            $order = Order::get()->filter(['Status' => 'Cart', 'ID' => $sessionID])->first();
+        }
+        $session->set($sessionName, null)->clear($sessionName);
         $this->order = null;
 
         if ($write) {

@@ -56,7 +56,9 @@ class PaymentMethod extends CheckoutStep
 
     public function setpaymentmethod($data, $form): HTTPResponse
     {
-        $this->checkoutconfig()->setData($form->getData());
+        // The form's own config: it also holds components other modules added through updatePaymentMethodForm.
+        $config = $form instanceof CheckoutForm ? $form->getConfig() : $this->checkoutconfig();
+        $config->setData($form->getData());
         return $this->getOwner()->redirect($this->NextStepLink());
     }
 
