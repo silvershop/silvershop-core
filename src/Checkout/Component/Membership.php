@@ -108,9 +108,9 @@ class Membership extends CheckoutComponent
 
         $validationResult = ValidationResult::create();
         if (Checkout::membership_required() || !empty($data['Password'])) {
-            $member = Member::create($data);
             $idfield = Member::config()->get('unique_identifier_field');
             $idval = $this->identifier($order, $data);
+            $member = Member::create(array_merge($data, [$idfield => $idval]));
             // get localized field labels
             $fieldLabels = $member->fieldLabels(false);
             // if a localized value exists, use this for our error-message
@@ -156,7 +156,7 @@ class Membership extends CheckoutComponent
     /**
      * The identifier (usually Email) for the new account: the submitted one, or the order's when the field isn't shown.
      */
-    private function identifier(Order $order, array $data): string
+    protected function identifier(Order $order, array $data): string
     {
         $idfield = Member::config()->get('unique_identifier_field');
         $submitted = trim((string) ($data[$idfield] ?? ''));

@@ -77,13 +77,16 @@ class ShopMemberFactory
         // 3.2 changed validate to protected which made this fall through the DataExtension and error out
         $validation = $member->validate();
         if (!$validation->isValid()) {
-            // Keep each message's field and type (e.g. a password rule on Password).
-            foreach ($validation->getMessages() as $message) {
-                if (!empty($message['fieldName'])) {
-                    $validationResult->addFieldError($message['fieldName'], $message['message'], $message['messageType']);
-                } else {
-                    $validationResult->addError($message['message'], $message['messageType']);
-                }
+            // Keep each message's field, type, code and cast. Messages without a field (such as the password rules)
+            // stay form messages.
+            foreach ($validation->getMessages() as $code => $message) {
+                $validationResult->addFieldError(
+                    (string) $message['fieldName'],
+                    $message['message'],
+                    $message['messageType'],
+                    is_numeric($code) ? '' : (string) $code,
+                    $message['messageCast'] ?? ValidationResult::CAST_TEXT
+                );
             }
         }
 

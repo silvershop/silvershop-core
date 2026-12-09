@@ -163,24 +163,7 @@ class CheckoutComponentConfig
                 $component->validateData($this->order, $this->dependantData($component, $data));
             } catch (ValidationException $e) {
                 //transfer messages into a single result, keeping the field each message is about
-                foreach ($e->getResult()->getMessages() as $code => $message) {
-                    $code = is_numeric($code) ? '' : (string)$code;
-                    // a message without a field name may still name its field by its code
-                    $fieldName = $message['fieldName'] ?: $code;
-
-                    if ($this->namespaced) {
-                        $fieldName = $fieldName === '' ? '' : $component->namespaceFieldName($fieldName);
-                        $code = $code === '' ? '' : $component->namespaceFieldName($code);
-                    }
-
-                    $validationResult->addFieldError(
-                        $fieldName,
-                        $message['message'],
-                        ValidationResult::TYPE_ERROR,
-                        $code,
-                        $message['messageCast'] ?? ValidationResult::CAST_TEXT
-                    );
-                }
+                $this->addComponentMessages($validationResult, $component, $e->getResult());
             }
         }
 
@@ -219,11 +202,51 @@ class CheckoutComponentConfig
      * Set data on all components
      *
      * @param array $data map of field names to data values
+     * @throws ValidationException
      */
     public function setData(array $data): void
     {
         foreach ($this->getComponents() as $component) {
-            $component->setData($this->order, $this->dependantData($component, $data));
+            try {
+                $component->setData($this->order, $this->dependantData($component, $data));
+            } catch (ValidationException $e) {
+                if (!$this->namespaced) {
+                    throw $e;
+                }
+
+                // report the errors on the component's namespaced fields, as validateData() does
+                $validationResult = ValidationResult::create();
+                $this->addComponentMessages($validationResult, $component, $e->getResult());
+                throw ValidationException::create($validationResult);
+            }
+        }
+    }
+
+    /**
+     * Add a component's messages to a result, each on the (namespaced) field it is about.
+     */
+    protected function addComponentMessages(
+        ValidationResult $validationResult,
+        CheckoutComponent $component,
+        ValidationResult $componentResult
+    ): void {
+        foreach ($componentResult->getMessages() as $code => $message) {
+            $code = is_numeric($code) ? '' : (string)$code;
+            // a message without a field name may still name its field by its code
+            $fieldName = $message['fieldName'] ?: $code;
+
+            if ($this->namespaced) {
+                $fieldName = $fieldName === '' ? '' : $component->namespaceFieldName($fieldName);
+                $code = $code === '' ? '' : $component->namespaceFieldName($code);
+            }
+
+            $validationResult->addFieldError(
+                $fieldName,
+                $message['message'],
+                ValidationResult::TYPE_ERROR,
+                $code,
+                $message['messageCast'] ?? ValidationResult::CAST_TEXT
+            );
         }
     }
 
@@ -257,6 +280,14 @@ class CheckoutComponentConfig
             );
         }
 
-        return array_merge($dependantdata, $data);
+        $merged = array_merge($dependantdata, $data);
+        foreach ($dependantdata as $key => $value) {
+            // a field left empty (e.g. Membership's Email) keeps the value entered for the component it depends on
+            if (($merged[$key] === '' || $merged[$key] === null) && $value !== '' && $value !== null) {
+                $merged[$key] = $value;
+            }
+        }
+
+        return $merged;
     }
 }

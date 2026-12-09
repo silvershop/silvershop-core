@@ -40,6 +40,8 @@ nl:
     MustAgreeToTerms: 'Je moet akkoord gaan met de algemene voorwaarden'
     Password: Wachtwoord
     PaymentType: 'Betaal methode'
+  SilverShop\Checkout\Component\Membership:
+    IdentifierRequired: 'Vul je {Field} in om een account aan te maken'
   SilverShop\Checkout\Component\OnsitePayment:
     InvalidCreditCard: 'Credit card is ongeldig'
   SilverShop\Checkout\Component\Payment:
