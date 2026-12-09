@@ -41,11 +41,9 @@ class Summary extends CheckoutStep
         $order = ShoppingCart::curr();
         if (!$order instanceof Order) {
             // The cart is gone: the order was just placed (the form sent twice, the back button) or the session
-            // ended. Show the order just placed, else the checkout page.
+            // ended. Show the order just placed (where a placed order goes after its payment), else the checkout page.
             $placed = $this->lastPlacedOrder();
-            $this->getOwner()->redirect(
-                $placed instanceof Order ? $this->getOwner()->Link('order/' . $placed->ID) : $this->getOwner()->Link()
-            );
+            $this->getOwner()->redirect($placed instanceof Order ? $placed->Link() : $this->getOwner()->Link());
             return null;
         }
 

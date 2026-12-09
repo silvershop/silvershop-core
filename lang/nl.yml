@@ -111,6 +111,8 @@ nl:
     OrderCancelled: 'Bestelling succesvol geannuleerd'
     PayOrder: 'Betaal openstaand saldo'
     PaymentMethod: 'Betaalmethode'
+  SilverShop\Forms\PaymentForm:
+    ItemsRemoved: 'Sommige artikelen in je bestelling zijn niet meer beschikbaar en zijn verwijderd. Controleer je bestelling en plaats hem opnieuw.'
   SilverShop\Forms\SetLocationForm:
     ChooseCountry: 'Kies land...'
     Country: Land

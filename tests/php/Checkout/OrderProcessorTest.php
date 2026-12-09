@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SilverShop\Tests\Checkout;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use SilverShop\Cart\ShoppingCart;
 use SilverShop\Checkout\OrderProcessor;
 use SilverShop\Checkout\ShopMemberFactory;
@@ -380,6 +381,42 @@ final class OrderProcessorTest extends SapphireTest
         );
         // Ensure receipt was sent
         $this->assertEmailSent('receipt@example.com', 'shopadmin@example.com', $subject);
+    }
+
+    /**
+     * Regression test: placing the order clears the cart, which removed the lines that can't be bought any more from
+     * the order just placed (with a stock module: the lines that took the last stock). Placed through the cart's own
+     * copy of the order, or through another copy, as a payment does (PaymentExtension).
+     */
+    #[DataProvider('provideThroughAnotherCopy')]
+    public function testPlacedOrderKeepsLinesThatCanNoLongerBeBought(bool $throughAnotherCopy): void
+    {
+        Order::add_extension(OrderProcessorTest_SoldOutOnPlacement::class);
+        Product::add_extension(OrderProcessorTest_SoldOutOnPlacement::class);
+        try {
+            $this->shoppingcart->add($this->socks);
+            $this->shoppingcart->add($this->mp3player);
+            $cart = $this->shoppingcart->current();
+            $cart->update(['FirstName' => 'Donald', 'Surname' => 'Duck', 'Email' => 'donald@example.com'])->write();
+            $order = $throughAnotherCopy ? Order::get()->byID($cart->ID) : $cart;
+
+            $this->assertTrue(OrderProcessor::create($order)->placeOrder(), 'placed');
+        } finally {
+            Order::remove_extension(OrderProcessorTest_SoldOutOnPlacement::class);
+            Product::remove_extension(OrderProcessorTest_SoldOutOnPlacement::class);
+            OrderProcessorTest_SoldOutOnPlacement::$soldOut = false;
+        }
+
+        $this->assertFalse(Order::get()->byID($cart->ID)->IsCart(), 'placed');
+        $this->assertSame(2, OrderItem::get()->filter('OrderID', $cart->ID)->count(), 'no line removed');
+    }
+
+    public static function provideThroughAnotherCopy(): array
+    {
+        return [
+            'the cart itself' => [false],
+            'another copy' => [true],
+        ];
     }
 
     /**

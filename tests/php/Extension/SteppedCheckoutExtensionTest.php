@@ -10,7 +10,9 @@ use SilverShop\Extension\MemberExtension;
 use SilverShop\Extension\OrderManipulationExtension;
 use SilverShop\Extension\SteppedCheckoutExtension;
 use SilverShop\Forms\PaymentForm;
+use SilverShop\Model\Modifiers\Shipping\Simple;
 use SilverShop\Model\Order;
+use SilverShop\Page\AccountPage;
 use SilverShop\Page\CheckoutPage;
 use SilverShop\Page\CheckoutPageController;
 use SilverShop\Page\Product;
@@ -19,6 +21,7 @@ use SilverShop\Tests\ShopTestBootstrap;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Core\Config\Config;
+use SilverStripe\Core\Validation\ValidationResult;
 use SilverStripe\Dev\FunctionalTest;
 use SilverStripe\Omnipay\GatewayInfo;
 use SilverStripe\Security\Member;
@@ -70,6 +73,8 @@ final class SteppedCheckoutExtensionTest extends FunctionalTest
          */
         $dataObject = $this->objFromFixture(CheckoutPage::class, "checkout");
         $dataObject->publishSingle();
+        // Order::Link() of a member's order
+        $this->objFromFixture(AccountPage::class, 'accountpage')->publishSingle();
 
         $this->checkout = CheckoutPageController::create($dataObject);
 
@@ -369,9 +374,7 @@ final class SteppedCheckoutExtensionTest extends FunctionalTest
     public function testSummaryAfterAnItemIsNoLongerForSaleTakesNoPayment(): void
     {
         $this->completeCheckoutUpToSummary();
-        $this->socks->AllowPurchase = false;
-        $this->socks->write();
-        $this->socks->publishSingle();
+        $this->makeSocksUnavailable();
 
         $httpResponse = $this->post(
             '/checkout/ConfirmationForm',
@@ -379,11 +382,86 @@ final class SteppedCheckoutExtensionTest extends FunctionalTest
         );
 
         $this->assertEquals(302, $httpResponse->getStatusCode());
-        $this->assertStringNotContainsString('/checkout/payment', (string) $httpResponse->getHeader('location'));
+        $this->assertStringContainsString('/checkout/summary', $httpResponse->getHeader('location'));
         $order = Order::get()->byID($this->cart->ID);
         $this->assertSame('Cart', $order->Status, 'not placed');
-        $this->assertEmpty($order->Notes, 'nothing saved');
+        $this->assertSame('Leave it around the back', $order->Notes, 'the customer\'s input is kept');
         $this->assertSame(0, $order->Payments()->count(), 'nothing charged');
+        $this->assertStringContainsString('no longer available', $this->formMessage('ConfirmationForm'));
+    }
+
+    public function testSummaryWithAManualGatewayTakesNoPaymentWhenAnItemIsNoLongerForSale(): void
+    {
+        $mp3player = $this->objFromFixture(Product::class, 'mp3player');
+        $mp3player->publishSingle();
+        ShoppingCart::singleton()->add($mp3player);
+        $this->completeCheckoutUpToSummary('Manual');
+        $this->makeSocksUnavailable();
+
+        $httpResponse = $this->post(
+            '/checkout/ConfirmationForm',
+            ['Notes' => 'Leave it around the back', 'ReadTermsAndConditions' => 1]
+        );
+
+        $this->assertEquals(302, $httpResponse->getStatusCode());
+        $this->assertStringContainsString('/checkout/summary', $httpResponse->getHeader('location'));
+        $order = Order::get()->byID($this->cart->ID);
+        $this->assertSame('Cart', $order->Status, 'not placed');
+        $this->assertSame(1, $order->Items()->count(), 'only the socks were removed');
+        $this->assertSame(0, $order->Payments()->count(), 'nothing charged');
+        $this->assertStringContainsString('no longer available', $this->formMessage('ConfirmationForm'));
+    }
+
+    public function testSummaryForACartWithoutItemsTakesNoPayment(): void
+    {
+        // Shipping, so the empty cart still has an amount to pay.
+        Config::modify()->set(Order::class, 'modifiers', [Simple::class]);
+        $this->completeCheckoutUpToSummary('Manual');
+        // The last line went in an earlier request: none is removed in this one.
+        foreach ($this->cart->Items() as $item) {
+            $item->delete();
+        }
+
+        $httpResponse = $this->post(
+            '/checkout/ConfirmationForm',
+            ['Notes' => 'Leave it around the back', 'ReadTermsAndConditions' => 1]
+        );
+
+        $this->assertEquals(302, $httpResponse->getStatusCode());
+        $this->assertStringContainsString('/checkout/summary', $httpResponse->getHeader('location'));
+        $order = Order::get()->byID($this->cart->ID);
+        $this->assertSame('Cart', $order->Status, 'not placed');
+        $this->assertSame(0, $order->Payments()->count(), 'nothing charged');
+        $this->assertStringContainsString('no items', $this->formMessage('ConfirmationForm'));
+    }
+
+    public function testOnsitePaymentTakesNoPaymentWhenAnItemIsNoLongerForSale(): void
+    {
+        $mp3player = $this->objFromFixture(Product::class, 'mp3player');
+        $mp3player->publishSingle();
+        ShoppingCart::singleton()->add($mp3player);
+        $this->completeCheckoutUpToSummary();
+        $this->makeSocksUnavailable();
+
+        $httpResponse = $this->post(
+            '/checkout/PaymentForm',
+            [
+                'name' => 'Tester Mc. Testerson',
+                'number' => '4242424242424242',
+                'expiryMonth' => '10',
+                'expiryYear' => (string) ((int) date('Y') + 1),
+                'cvv' => '123',
+                'action_submitpayment' => 1,
+            ]
+        );
+
+        $this->assertEquals(302, $httpResponse->getStatusCode());
+        $this->assertStringEndsWith('/checkout', rtrim((string) $httpResponse->getHeader('location'), '/'));
+        $order = Order::get()->byID($this->cart->ID);
+        $this->assertSame('Cart', $order->Status, 'not placed');
+        $this->assertSame(1, $order->Items()->count(), 'only the socks were removed');
+        $this->assertSame(0, $order->Payments()->count(), 'nothing charged');
+        $this->assertStringContainsString('no longer available', $this->formMessage('PaymentForm'));
     }
 
     public function testSummarySentAgainAfterTheOrderWasPlacedShowsThatOrder(): void
@@ -391,11 +469,18 @@ final class SteppedCheckoutExtensionTest extends FunctionalTest
         $placed = $this->objFromFixture(Order::class, 'unpaid');
         OrderManipulationExtension::add_session_order($placed);
         ShoppingCart::singleton()->clear(false);
+        $data = ['Notes' => 'Leave it around the back', 'ReadTermsAndConditions' => 1];
 
-        $httpResponse = $this->post(
-            '/checkout/ConfirmationForm',
-            ['Notes' => 'Leave it around the back', 'ReadTermsAndConditions' => 1]
-        );
+        // Order::Link(): on the account page for a member...
+        $httpResponse = $this->post('/checkout/ConfirmationForm', $data);
+
+        $this->assertEquals(302, $httpResponse->getStatusCode(), 'no error');
+        $this->assertStringContainsString('/account/order/' . $placed->ID, $httpResponse->getHeader('location'));
+
+        // ...and on the checkout page for a guest.
+        $this->logOut();
+        OrderManipulationExtension::add_session_order($placed);
+        $httpResponse = $this->post('/checkout/ConfirmationForm', $data);
 
         $this->assertEquals(302, $httpResponse->getStatusCode(), 'no error');
         $this->assertStringContainsString('/checkout/order/' . $placed->ID, $httpResponse->getHeader('location'));
@@ -418,7 +503,27 @@ final class SteppedCheckoutExtensionTest extends FunctionalTest
         return $httpRequest;
     }
 
-    protected function completeCheckoutUpToSummary(): void
+    /**
+     * The message the given PaymentForm stored in the session for its next display.
+     */
+    protected function formMessage(string $formName): string
+    {
+        $result = unserialize((string) $this->session()->get('FormInfo.PaymentForm_' . $formName . '.result'));
+        if (!$result instanceof ValidationResult) {
+            return '';
+        }
+
+        return implode(' ', array_column($result->getMessages(), 'message'));
+    }
+
+    protected function makeSocksUnavailable(): void
+    {
+        $this->socks->AllowPurchase = false;
+        $this->socks->write();
+        $this->socks->publishSingle();
+    }
+
+    protected function completeCheckoutUpToSummary(string $paymentMethod = 'Dummy'): void
     {
         $this->post(
             '/checkout/ContactDetailsForm',
@@ -445,7 +550,7 @@ final class SteppedCheckoutExtensionTest extends FunctionalTest
         $this->post(
             '/checkout/PaymentMethodForm',
             [
-                'PaymentMethod' => 'Dummy',
+                'PaymentMethod' => $paymentMethod,
                 'action_setpaymentmethod' => 1,
             ]
         );
