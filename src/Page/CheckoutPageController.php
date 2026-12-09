@@ -23,7 +23,9 @@ use SilverShop\Forms\PaymentForm;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\FormAction;
-use SilverStripe\Omnipay\Model\Message\GatewayErrorMessage;
+use SilverStripe\Omnipay\Service\AuthorizeService;
+use SilverStripe\Omnipay\Service\PaymentService;
+use SilverStripe\Omnipay\Service\PurchaseService;
 use SilverStripe\View\SSViewer;
 
 /**
@@ -52,6 +54,12 @@ class CheckoutPageController extends PageController
     private static array $steps = [];
 
     private static string $first_step = '';
+
+    /**
+     * Show the gateway's own error text after a failed payment instead of a general message. Off by default:
+     * some gateways return raw data (e.g. Mollie returns the payment as JSON).
+     */
+    private static bool $show_gateway_error_messages = false;
 
     public function Title(): string
     {
@@ -131,8 +139,11 @@ class CheckoutPageController extends PageController
     }
 
     /**
-     * Retrieves error messages for the latest payment (if existing).
-     * This can originate e.g. from an earlier offsite gateway API response.
+     * Retrieves the error message for the latest payment (if existing), e.g. after a failed offsite payment.
+     * silverstripe-omnipay 6 stores every message as a PaymentMessage with its kind in `Type`
+     * (e.g. `PurchaseError`, `CompletePurchaseError`).
+     *
+     * Shows a general message, unless show_gateway_error_messages is on and the gateway sent a text.
      */
     public function PaymentErrorMessage(): string|bool
     {
@@ -141,25 +152,33 @@ class CheckoutPageController extends PageController
             return false;
         }
 
-        $lastPayment = $order->Payments()->sort(['Created' => 'DESC'])->first();
+        $lastPayment = $order->Payments()->sort(['Created' => 'DESC', 'ID' => 'DESC'])->first();
         if (!$lastPayment) {
             return false;
         }
 
-        $errorMessages = $lastPayment->Messages()->exclude('Message', '')->sort('Created', 'DESC');
-        $lastErrorMessage = null;
-        foreach ($errorMessages as $errorMessage) {
-            if ($errorMessage instanceof GatewayErrorMessage) {
-                $lastErrorMessage = $errorMessage;
-                break;
-            }
-        }
-
-        if (!$lastErrorMessage instanceof GatewayErrorMessage) {
+        $error = $lastPayment->Messages()
+            ->filter('Type', array_merge(
+                PurchaseService::ERROR_MESSAGE_TYPES,
+                AuthorizeService::ERROR_MESSAGE_TYPES,
+                PaymentService::NOTIFICATION_ERROR_MESSAGE_TYPES
+            ))
+            ->sort(['Created' => 'DESC', 'ID' => 'DESC'])
+            ->first();
+        if (!$error) {
             return false;
         }
 
-        return $lastErrorMessage->Message;
+        // An empty text is stored as NULL
+        $text = $error->Message;
+        if ($this->config()->get('show_gateway_error_messages') && is_string($text) && $text !== '') {
+            return $text;
+        }
+
+        return _t(
+            'SilverShop\Page\CheckoutPage.PaymentNotCompleted',
+            'Your payment was not completed. Please try again or choose another payment method.'
+        );
     }
 
     /**

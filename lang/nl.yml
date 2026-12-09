@@ -52,6 +52,7 @@ nl:
     NoOrder: 'Bestelling bestaat niet.'
     NoOrderStarted: 'Er is nog geen nieuwe bestelling begonnen.'
     NotCart: 'Bestelling is niet in de winkelwagen.'
+    PaymentDescription: 'Bestelling {reference}'
   SilverShop\Checkout\Step\Address:
     BillTo: 'Rekening naar:'
     EnterShippingAddress: 'Vul je verzendadres in.'
@@ -384,6 +385,7 @@ nl:
     DefaultTitle: Betalen
     PLURALNAME: 'Betaalpagina''s'
     PaymentErrorMessage: 'Fout tijdens het maken van de betaling:'
+    PaymentNotCompleted: 'Je betaling is niet voltooid. Probeer het opnieuw of kies een andere betaalmethode.'
     ProceedToPayment: 'Ga door naar betaling'
     PurchaseCompleteDescription: "Dit bericht is toegevoegd aan de bevestigingsmail, nadat de gebruiker de betaling heeft bevestigt."
     SINGULARNAME: 'Betaalpagina'
