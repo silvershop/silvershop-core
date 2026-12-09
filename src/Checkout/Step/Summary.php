@@ -9,6 +9,7 @@ use SilverShop\Checkout\Checkout;
 use SilverShop\Checkout\CheckoutComponentConfig;
 use SilverShop\Checkout\Component\Notes;
 use SilverShop\Checkout\Component\Terms;
+use SilverShop\Extension\OrderManipulationExtension;
 use SilverShop\Forms\PaymentForm;
 use SilverShop\Model\Address;
 use SilverShop\Model\Order;
@@ -35,9 +36,20 @@ class Summary extends CheckoutStep
         ];
     }
 
-    public function ConfirmationForm(): PaymentForm
+    public function ConfirmationForm(): ?PaymentForm
     {
-        $checkoutComponentConfig = CheckoutComponentConfig::create(ShoppingCart::curr(), false);
+        $order = ShoppingCart::curr();
+        if (!$order instanceof Order) {
+            // The cart is gone: the order was just placed (the form sent twice, the back button) or the session
+            // ended. Show the order just placed, else the checkout page.
+            $placed = $this->lastPlacedOrder();
+            $this->getOwner()->redirect(
+                $placed instanceof Order ? $this->getOwner()->Link('order/' . $placed->ID) : $this->getOwner()->Link()
+            );
+            return null;
+        }
+
+        $checkoutComponentConfig = CheckoutComponentConfig::create($order, false);
         $checkoutComponentConfig->addComponent(Notes::create());
         $checkoutComponentConfig->addComponent(Terms::create());
 
@@ -49,6 +61,20 @@ class Summary extends CheckoutStep
         $this->getOwner()->extend('updateConfirmationForm', $paymentForm);
 
         return $paymentForm;
+    }
+
+    /**
+     * The most recent order placed in this session, if any.
+     */
+    protected function lastPlacedOrder(): ?Order
+    {
+        $ids = OrderManipulationExtension::get_session_order_ids() ?? [];
+        if (!$ids) {
+            return null;
+        }
+        $order = Order::get()->byID((int) max($ids));
+
+        return $order instanceof Order && !$order->IsCart() ? $order : null;
     }
 
     public function getFirstIncompleteCheckoutStep(): ?string
@@ -71,14 +97,14 @@ class Summary extends CheckoutStep
 
         if (!$firstIncompleteStep
             && isset($steps['shippingaddress'])
-            && !$this->hasValidAddress($order->ShippingAddressID, $order->ShippingAddress())
+            && !$this->hasValidAddress((int) $order->ShippingAddressID, $order->ShippingAddress())
         ) {
             $firstIncompleteStep = 'shippingaddress';
         }
 
         if (!$firstIncompleteStep
             && isset($steps['billingaddress'])
-            && !$this->hasValidAddress($order->BillingAddressID, $order->BillingAddress())
+            && !$this->hasValidAddress((int) $order->BillingAddressID, $order->BillingAddress())
         ) {
             $firstIncompleteStep = 'billingaddress';
         }

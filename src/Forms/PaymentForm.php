@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SilverShop\Forms;
 
+use SilverShop\Cart\ShoppingCart;
 use SilverShop\Checkout\Checkout;
 use SilverShop\Checkout\CheckoutComponentConfig;
 use SilverShop\Checkout\Component\CheckoutComponentNamespaced;
@@ -71,6 +72,20 @@ class PaymentForm extends CheckoutForm
             }
         }
 
+        // Lines were removed from the cart while this request loaded it (no longer for sale): the customer hasn't seen
+        // this order, so don't take a payment for it.
+        if (ShoppingCart::singleton()->getRemovedUnavailableCount() > 0) {
+            $form->sessionMessage(
+                _t(
+                    __CLASS__ . '.ItemsRemoved',
+                    'Some items in your order are no longer available and were removed. Please check your order and '
+                    . 'place it again.'
+                ),
+                'bad'
+            );
+            return $this->controller->redirectBack();
+        }
+
         // form validation has passed by this point, so we can save data
         $this->config->setData($form->getData());
         $order = $this->config->getOrder();
@@ -112,6 +127,12 @@ class PaymentForm extends CheckoutForm
         
         if ($order->isChanged()) {
             $order->write();
+        }
+
+        // Never take a payment for a cart that can't become an order (no items left, for example).
+        if ($order->IsCart() && !$this->orderProcessor->canPlace($order)) {
+            $form->sessionMessage($this->orderProcessor->getError(), 'bad');
+            return $this->controller->redirectBack();
         }
         
         // handle cases where order total is 0. Note that the order will appear

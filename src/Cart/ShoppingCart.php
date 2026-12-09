@@ -53,6 +53,12 @@ class ShoppingCart
      */
     private bool $removingUnavailable = false;
 
+    /**
+     * Lines removed from the cart during this request because they can no longer be bought
+     * ({@see removeUnavailableItems()}). The order the customer saw isn't the order any more.
+     */
+    private int $removedUnavailableCount = 0;
+
     private DBField|string $message = '';
 
     private string $type = '';
@@ -93,6 +99,7 @@ class ShoppingCart
                 $this->removingUnavailable = false;
             }
             if ($removedCount > 0) {
+                $this->removedUnavailableCount += $removedCount;
                 $this->message(
                     _t(
                         __CLASS__ . '.UnavailableItemsRemoved',
@@ -109,6 +116,14 @@ class ShoppingCart
         }
 
         return $this->order ? $this->order : null;
+    }
+
+    /**
+     * The number of lines removed from the cart during this request because they can no longer be bought.
+     */
+    public function getRemovedUnavailableCount(): int
+    {
+        return $this->removedUnavailableCount;
     }
 
     /**
@@ -143,6 +158,7 @@ class ShoppingCart
         }
 
         $this->order = $order;
+        $this->removedUnavailableCount = 0;
         $session = ShopTools::getSession();
         $session->set(self::config()->get('cartid_session_name'), $order->ID);
 

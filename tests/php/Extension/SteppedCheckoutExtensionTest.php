@@ -7,6 +7,7 @@ namespace SilverShop\Tests\Extension;
 use SilverShop\Cart\ShoppingCart;
 use SilverShop\Checkout\Checkout;
 use SilverShop\Extension\MemberExtension;
+use SilverShop\Extension\OrderManipulationExtension;
 use SilverShop\Extension\SteppedCheckoutExtension;
 use SilverShop\Forms\PaymentForm;
 use SilverShop\Model\Order;
@@ -331,6 +332,83 @@ final class SteppedCheckoutExtensionTest extends FunctionalTest
         $paymentForm->loadDataFrom(['Notes' => 'Leave it around the back']);
 
         $this->assertFalse($paymentForm->validate()->isValid(), 'An order must not be placed without accepting the terms');
+    }
+
+    public function testShippingAddressStepSavesComponentsAddedByOtherModules(): void
+    {
+        CheckoutPageController::add_extension(SteppedCheckoutExtensionTest_AddressNotes::class);
+        try {
+            $this->post(
+                '/checkout/ShippingAddressForm',
+                [
+                    'SilverShop-Checkout-Component-ShippingAddress_Address' => '2b Baba place',
+                    'SilverShop-Checkout-Component-ShippingAddress_City' => 'Newton',
+                    'SilverShop-Checkout-Component-ShippingAddress_State' => 'Wellington',
+                    'SilverShop-Checkout-Component-ShippingAddress_Country' => 'NZ',
+                    'SilverShop-Checkout-Component-Notes_Notes' => 'Ring twice',
+                ]
+            );
+        } finally {
+            CheckoutPageController::remove_extension(SteppedCheckoutExtensionTest_AddressNotes::class);
+        }
+
+        $order = Order::get()->byID($this->cart->ID);
+        $this->assertSame('2b Baba place', $order->ShippingAddress()->Address);
+        $this->assertSame('Ring twice', $order->Notes, 'the added component is saved with the address');
+    }
+
+    public function testFirstIncompleteStepForACartWithoutAddressIds(): void
+    {
+        $order = Order::create(['FirstName' => 'Pauline', 'Surname' => 'Richardson', 'Email' => 'p@example.com']);
+        $order->write();
+        ShoppingCart::singleton()->setCurrent($order);
+
+        $this->assertSame('shippingaddress', $this->checkout->getFirstIncompleteCheckoutStep());
+    }
+
+    public function testSummaryAfterAnItemIsNoLongerForSaleTakesNoPayment(): void
+    {
+        $this->completeCheckoutUpToSummary();
+        $this->socks->AllowPurchase = false;
+        $this->socks->write();
+        $this->socks->publishSingle();
+
+        $httpResponse = $this->post(
+            '/checkout/ConfirmationForm',
+            ['Notes' => 'Leave it around the back', 'ReadTermsAndConditions' => 1]
+        );
+
+        $this->assertEquals(302, $httpResponse->getStatusCode());
+        $this->assertStringNotContainsString('/checkout/payment', (string) $httpResponse->getHeader('location'));
+        $order = Order::get()->byID($this->cart->ID);
+        $this->assertSame('Cart', $order->Status, 'not placed');
+        $this->assertEmpty($order->Notes, 'nothing saved');
+        $this->assertSame(0, $order->Payments()->count(), 'nothing charged');
+    }
+
+    public function testSummarySentAgainAfterTheOrderWasPlacedShowsThatOrder(): void
+    {
+        $placed = $this->objFromFixture(Order::class, 'unpaid');
+        OrderManipulationExtension::add_session_order($placed);
+        ShoppingCart::singleton()->clear(false);
+
+        $httpResponse = $this->post(
+            '/checkout/ConfirmationForm',
+            ['Notes' => 'Leave it around the back', 'ReadTermsAndConditions' => 1]
+        );
+
+        $this->assertEquals(302, $httpResponse->getStatusCode(), 'no error');
+        $this->assertStringContainsString('/checkout/order/' . $placed->ID, $httpResponse->getHeader('location'));
+    }
+
+    public function testSummarySentWithoutCartOrPlacedOrderGoesToTheCheckout(): void
+    {
+        ShoppingCart::singleton()->clear(false);
+
+        $httpResponse = $this->post('/checkout/ConfirmationForm', ['ReadTermsAndConditions' => 1]);
+
+        $this->assertEquals(302, $httpResponse->getStatusCode(), 'no error');
+        $this->assertStringEndsWith('/checkout', rtrim((string) $httpResponse->getHeader('location'), '/'));
     }
 
     protected function buildTestRequest($url, $method = 'GET'): HTTPRequest
