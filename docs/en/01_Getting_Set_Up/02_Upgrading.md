@@ -49,9 +49,13 @@ This only applies to `Order`. `OrderItem::Total()` and `OrderModifier::Total()` 
 Once the method is removed in 7.0, `$order->Total` and `$Total` in templates will resolve to the `Currency` database
 field as normal.
 
+# 6.1
+
 ## Changes to Class Names
 * Change `SilverShop\Tests\ShopTest` to `SilverShop\Tests\ShopTestBootstrap`
-* Change `SilverShop\Cart\ShoppingCartController` to `SilverShop\Page\CartPageController`
+* Change `SilverShop\Cart\ShoppingCartController` to `SilverShop\Page\CartPageController`. The cart actions moved with
+  it: hard-coded `/shoppingcart/add/...` links no longer work, use the cart page's links instead (for example
+  `CartPage::find_link()` or the buyable's `addLink()`).
 
 # 2.0
 ## Payment Gateway Settings
