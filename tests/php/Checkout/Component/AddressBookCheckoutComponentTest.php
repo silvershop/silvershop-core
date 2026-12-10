@@ -25,6 +25,10 @@ final class AddressBookCheckoutComponentTest extends SapphireTest
         '../../Fixtures/ShopMembers.yml',
     ];
 
+    protected static $required_extensions = [
+        Order::class => [AddressBookCheckoutComponentTest_AddressRecorder::class],
+    ];
+
     /**
      * @var Order $cart
      */
@@ -146,5 +150,21 @@ final class AddressBookCheckoutComponentTest extends SapphireTest
 
         $this->assertEquals($this->cart->BillingAddressID, $this->address1->ID);
         $this->assertEquals($beforeCount, Address::get()->count());
+    }
+
+    public function testHookGetsTheChosenAddress(): void
+    {
+        AddressBookCheckoutComponentTest_AddressRecorder::$seen = null;
+        $this->config->setData(
+            [
+                self::COMPONENT_NS . '_BillingAddressID' => $this->address1->ID,
+            ]
+        );
+
+        $this->assertSame(
+            $this->address1->ID,
+            AddressBookCheckoutComponentTest_AddressRecorder::$seen?->ID,
+            'onSetBillingAddress gets the address chosen from the address book'
+        );
     }
 }

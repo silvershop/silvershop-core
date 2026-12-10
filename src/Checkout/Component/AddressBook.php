@@ -181,6 +181,7 @@ abstract class AddressBook extends Address implements i18nEntityProvider
         if ($existingID > 0) {
             $order->{$this->addresstype . 'AddressID'} = $existingID;
             $order->write();
+            $address = \SilverShop\Model\Address::get()->byID($existingID);
             $order->extend('onSet' . $this->addresstype . 'Address', $address);
         } else {
             parent::setData($order, $data);
