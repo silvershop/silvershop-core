@@ -15,7 +15,12 @@ class VariationFormValidator extends RequiredFieldsValidator
 
     public function php($data): bool
     {
-        $valid = true;
+        // An empty quantity counts as one (see VariationForm::addtocart()), an invalid one is reported by its field
+        $data['Quantity'] = ($data['Quantity'] ?? null) ?: 1;
+
+        // A ValidateVariant request only asks about a variation and doesn't change the cart, so the rest of the
+        // form doesn't have to be filled in yet
+        $valid = $this->form->getController()->getRequest()->requestVar('ValidateVariant') || parent::php($data);
 
         if ($valid && !$this->form->getBuyable($_POST)) {
             $this->validationError(
