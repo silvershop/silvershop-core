@@ -46,6 +46,19 @@ Each row in the Variations grid is one sellable combination and can be edited in
 
 Changes are saved with the product.
 
+### Variations without a price
+
+A variation without a price of its own (a price of 0) is sold at the `BasePrice` of its product, and can be
+chosen on the product page like any other variation. If you use a price of 0 to keep a variation out of the
+shop, turn this off:
+
+```yaml
+SilverShop\Model\Variation\Variation:
+  price_fallback: false
+```
+
+When `SilverShop\Page\Product.allow_zero_price` is on, a variation with a price of 0 is free instead.
+
 ## Front-end Choosing a Variation
 
 You can either provide a list of possible variations to the visitor, or present

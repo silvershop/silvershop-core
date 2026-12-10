@@ -8,7 +8,6 @@ use SilverStripe\Control\RequestHandler;
 use Exception;
 use SilverShop\Cart\ShoppingCart;
 use SilverShop\Page\CartPageController;
-use SilverShop\Page\Product;
 use SilverShop\ShopTools;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\Form;
@@ -67,7 +66,7 @@ class VariationForm extends AddProductForm
                 $ret = [
                     'Message' => $message,
                     'Success' => $success,
-                    'Price' => $variation->dbObject('Price')->TrimCents(),
+                    'Price' => $variation->dbObject('Price')->setValue($variation->sellingPrice())->TrimCents(),
                 ];
 
                 $this->extend('updateVariationAddToCartAjax', $ret, $variation, $form);
@@ -156,7 +155,7 @@ class VariationForm extends AddProductForm
                 ->setFrom('SilverShop_Variation')
                 ->addWhere(['"ProductID" = ?' => $product->ID]);
 
-            if (!Product::config()->allow_zero_price) {
+            if (!$product->sellsVariationsWithoutPrice()) {
                 $query->addWhere('"Price" > 0');
             }
 

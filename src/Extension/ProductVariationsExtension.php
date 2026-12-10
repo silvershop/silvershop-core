@@ -310,11 +310,27 @@ class ProductVariationsExtension extends Extension
         return $created;
     }
 
+    /**
+     * Whether variations without a price of their own are for sale: at the base price of the product
+     * (see {@see Variation::sellingPrice()}), or for free when Product.allow_zero_price is on.
+     */
+    public function sellsVariationsWithoutPrice(): bool
+    {
+        if (Product::config()->allow_zero_price) {
+            return true;
+        }
+
+        $product = $this->getOwner();
+
+        return $product->BasePrice > 0
+            && ($product->PriceVariationsFromBase || Variation::config()->get('price_fallback'));
+    }
+
     public function PriceRange(): ?ArrayData
     {
         $variations = $this->getOwner()->Variations();
 
-        if (!Product::config()->allow_zero_price) {
+        if (!$this->sellsVariationsWithoutPrice()) {
             $variations = $variations->filter('Price:GreaterThan', 0);
         }
 
@@ -445,7 +461,7 @@ class ProductVariationsExtension extends Extension
                 sprintf('TypeID = %s AND "SilverShop_Variation"."ProductID" = ', $type) . $this->getOwner()->ID
             );
 
-        if (!Product::config()->allow_zero_price) {
+        if (!$this->sellsVariationsWithoutPrice()) {
             return $list->where('"SilverShop_Variation"."Price" > 0');
         }
 
