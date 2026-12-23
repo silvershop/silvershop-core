@@ -45,6 +45,8 @@ class CartPage extends Page
             $base = $page->Link();
         }
 
+        static::singleton()->extend('updateFindLinkBase', $base);
+
         return Controller::join_links($base, $action, $id);
     }
 
